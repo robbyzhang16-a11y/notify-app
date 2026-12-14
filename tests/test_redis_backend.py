@@ -3,12 +3,40 @@ import json
 import os
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, unquote, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from backend.redis_server import Config, RedisQueue, make_server
+
+
+class RedisConfigTest(unittest.TestCase):
+    access = {'NOTIFY_READ_CODE': 'test-access-code-01'}
+
+    def test_ta_variables_and_escape_password(self):
+        values = dict(self.access, TA_REDIS_HOST='::1', TA_REDIS_PORT='6380',
+                      TA_REDIS_PASSWORD='p@ss:/# word', TA_REDIS_DB='3')
+        with patch.dict(os.environ, values, clear=True):
+            config = Config.from_env()
+        parsed = urlsplit(config.redis_url)
+        self.assertEqual((parsed.hostname, parsed.port, parsed.path), ('::1', 6380, '/3'))
+        self.assertEqual(unquote(parsed.password), values['TA_REDIS_PASSWORD'])
+        self.assertNotIn('test-access', repr(config))
+        self.assertNotIn('6380', repr(config))
+
+    def test_explicit_url_takes_priority(self):
+        with patch.dict(os.environ, dict(self.access, REDIS_URL='redis://redis.local:6397/7',
+                                        TA_REDIS_PORT='invalid'), clear=True):
+            self.assertEqual(Config.from_env().redis_url, 'redis://redis.local:6397/7')
+
+    def test_defaults_and_invalid_port(self):
+        with patch.dict(os.environ, self.access, clear=True):
+            self.assertEqual(Config.from_env().redis_url, 'redis://127.0.0.1:6379/0')
+        with patch.dict(os.environ, dict(self.access, TA_REDIS_PORT='65536'), clear=True):
+            with self.assertRaisesRegex(ValueError, 'TA_REDIS_PORT'):
+                Config.from_env()
 
 
 @unittest.skipUnless(os.getenv('NOTIFY_TEST_REDIS_URL'), 'requires isolated Redis test URL')

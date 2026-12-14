@@ -2,15 +2,16 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
+import ipaddress
 import json
 import os
 import re
 import ssl
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import redis
 from redis.backoff import NoBackoff
@@ -39,14 +40,14 @@ return {1, redis.call('LPOP', KEYS[1]), timestamp}
 
 @dataclass(frozen=True)
 class Config:
-    redis_url: str
+    redis_url: str = field(repr=False)
     queue: str
     clock_key: str
-    access_code: str
+    access_code: str = field(repr=False)
 
     @classmethod
     def from_env(cls):
-        url = os.environ.get('REDIS_URL', 'redis://127.0.0.1:6379/0')
+        url = redis_url_from_env()
         queue = os.environ.get('REDIS_QUEUE', 'notify:messages')
         clock_key = os.environ.get('REDIS_CLOCK_KEY', f'{queue}:last_created_us')
         access_code = os.environ.get('NOTIFY_READ_CODE', '')
@@ -54,13 +55,41 @@ class Config:
             raise ValueError('NOTIFY_READ_CODE must contain 16 to 256 printable ASCII characters without spaces')
         if not queue or not clock_key or queue == clock_key:
             raise ValueError('REDIS_QUEUE and REDIS_CLOCK_KEY must be nonempty and distinct')
-        u = urlsplit(url)
-        if u.scheme not in ('redis', 'rediss') or not u.hostname:
+        try:
+            u = urlsplit(url)
+            valid_port = u.port is None or 1 <= u.port <= 65535
+        except ValueError:
+            raise ValueError('REDIS_URL must contain a valid host and port') from None
+        if u.scheme not in ('redis', 'rediss') or not u.hostname or not valid_port:
             raise ValueError('REDIS_URL must be a redis:// or rediss:// URL')
         # redis-py query parameters can override timeouts/retries and TLS settings.
         if u.query or u.fragment:
             raise ValueError('REDIS_URL must not contain query parameters or a fragment')
         return cls(url, queue, clock_key, access_code)
+
+
+def redis_url_from_env() -> str:
+    explicit = os.environ.get('REDIS_URL', '').strip()
+    if explicit:
+        return explicit
+    host = os.environ.get('TA_REDIS_HOST', '').strip() or '127.0.0.1'
+    if ':' in host:
+        try:
+            host = f"[{ipaddress.IPv6Address(host.removeprefix('[').removesuffix(']'))}]"
+        except ValueError:
+            raise ValueError('TA_REDIS_HOST must be a host name or IP, without a port or scheme') from None
+    elif not re.fullmatch(r'[A-Za-z0-9_.-]+', host):
+        raise ValueError('TA_REDIS_HOST must be a host name or IP, without a port or scheme')
+    try:
+        port = int(os.environ.get('TA_REDIS_PORT', '').strip() or '6379')
+        database = int(os.environ.get('TA_REDIS_DB', '').strip() or '0')
+    except ValueError:
+        raise ValueError('TA_REDIS_PORT and TA_REDIS_DB must be integers') from None
+    if not 1 <= port <= 65535 or database < 0:
+        raise ValueError('TA_REDIS_PORT must be 1–65535 and TA_REDIS_DB must be non-negative')
+    password = os.environ.get('TA_REDIS_PASSWORD', '')
+    auth = f":{quote(password, safe='')}@" if password else ''
+    return f'redis://{auth}{host}:{port}/{database}'
 
 
 def parse_after(value: str) -> int:

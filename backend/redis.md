@@ -18,11 +18,17 @@ export NOTIFY_READ_CODE
 python -m backend.redis_server
 ```
 
+### 已有 TA_REDIS 环境变量的 Linux 服务器
+
+如果当前进程已能读取 `TA_REDIS_HOST`、`TA_REDIS_PORT` 和 `TA_REDIS_PASSWORD`，不用再拼 `REDIS_URL`。若此前设置过 `REDIS_URL`，执行 `unset REDIS_URL` 改用这三个变量。Redis 数据库默认 0，可用 `TA_REDIS_DB` 指定。Redis 密码可以包含 URI 特殊字符，程序会自动编码。若要使用 TLS 或指定 ACL 用户名，请通过 `REDIS_URL` 配置。
+
+`NOTIFY_READ_CODE` 是单独的 App 验证码，不是 Redis 密码。设置完 `NOTIFY_READ_CODE` 和队列名后，在同一个 shell 启动服务；由 systemd 或容器启动时，要把环境变量配置到服务本身。
+
 验证码用 16–256 位无空格 ASCII 字符。App 的「接口验证码」填写同一个值。`REDIS_URL` 可指定主机、端口、ACL 用户、密码和数据库编号；生产可用 `rediss://`，连接凭证不要提交到 Git。如果凭证包含 URI 保留字符，需做 URL 编码。服务不会打印 Redis 地址或凭证。
 
 | 配置 | 默认值 |
 | --- | --- |
-| `REDIS_URL` | `redis://127.0.0.1:6379/0` |
+| `REDIS_URL` | 优先使用；未设置时读取 `TA_REDIS_*`，再回退本机 6379、DB 0 |
 | `REDIS_QUEUE` | `notify:messages` |
 | `REDIS_CLOCK_KEY` | `<队列名>:last_created_us`。用于保证时间严格递增，不要过期或覆盖 |
 | `NOTIFY_READ_CODE` | 无，必须设置。对应 HTTP 请求头 `X-Access-Code` |
