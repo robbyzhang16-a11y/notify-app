@@ -1,6 +1,9 @@
 package com.robbyzhang.notifyapp;
 
 import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLHandshakeException;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import java.security.cert.CertificateException;
 import java.net.URI;
 import java.net.URL;
 import java.io.*;
@@ -17,14 +20,27 @@ final class Net {
               || "objects.githubusercontent.com".equalsIgnoreCase(h) || "github-releases.githubusercontent.com".equalsIgnoreCase(h));
     }
     static HttpsURLConnection open(URI u,String code,boolean release) throws Exception {
+        return open(u,code,release,false);
+    }
+    private static HttpsURLConnection open(URI u,String code,boolean release,boolean allowIpTestCertificate) throws Exception {
+        boolean trustException=false;
         for(int i=0;i<6;i++){
             if(!"https".equalsIgnoreCase(u.getScheme()) || (release && !trusted(u)))throw new IOException("不受信任的地址");
             HttpsURLConnection c=(HttpsURLConnection)new URL(u.toASCIIString()).openConnection();
+            if(trustException) IpTls.allowAnyCertificate(c,u);
             c.setInstanceFollowRedirects(false); c.setConnectTimeout(8000);c.setReadTimeout(12000);
             c.setRequestProperty("Accept","application/json, application/octet-stream");c.setRequestProperty("Cache-Control","no-cache");
             if(code!=null && !code.isEmpty())c.setRequestProperty("X-Access-Code",code);
             int status;
-            try {status=c.getResponseCode();}catch(Exception e){c.disconnect();throw e;}
+            try {status=c.getResponseCode();}
+            catch(Exception e){
+                c.disconnect();
+                if(!trustException && IpTls.permitted(u,release,allowIpTestCertificate) && certificateFailure(e)){
+                    trustException=true;
+                    continue; // TLS failed before the HTTP request could be sent.
+                }
+                throw e;
+            }
             if(status==200)return c;
             String redirect=c.getHeaderField("Location");c.disconnect();
             if(release && status>=300 && status<400 && redirect!=null){u=u.resolve(redirect);continue;}
@@ -32,8 +48,17 @@ final class Net {
         }
         throw new IOException("重定向过多");
     }
+    private static boolean certificateFailure(Exception e){
+        if(e instanceof SSLPeerUnverifiedException)return true;
+        if(!(e instanceof SSLHandshakeException))return false;
+        for(Throwable t=e;t!=null;t=t.getCause()) if(t instanceof CertificateException)return true;
+        return false;
+    }
     static JSONObject json(URI url,String code,boolean release,int cap) throws Exception {
-        HttpsURLConnection c=open(url,code,release);
+        return json(url,code,release,cap,false);
+    }
+    static JSONObject json(URI url,String code,boolean release,int cap,boolean allowIpTestCertificate) throws Exception {
+        HttpsURLConnection c=open(url,code,release,allowIpTestCertificate);
         try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
             copy(in,out,cap);return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
         }finally{c.disconnect();}

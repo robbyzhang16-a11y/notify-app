@@ -63,3 +63,17 @@ NOTIFY_TEST_REDIS_URL=redis://127.0.0.1:6379/0 python -m unittest tests.test_red
 ```
 
 测试使用随机前缀的临时键，不清空 Redis 数据库。
+
+### 个人使用：IP 地址与自签证书
+
+在 Linux 上用手机能访问的服务器 IP 生成 PEM（把示例 IP 换成实际地址）：
+
+```bash
+SERVER_IP=192.168.1.20
+bash backend/make-selfsigned.sh "$SERVER_IP" "$HOME/notify-tls"
+python3 -m backend.redis_server --host 0.0.0.0 --port 9000 \
+  --tls-cert "$HOME/notify-tls/fullchain.pem" \
+  --tls-key "$HOME/notify-tls/privkey.pem"
+```
+
+在 App 中填 `https://实际IP:9000`，IPv6 使用 `https://[实际IPv6]:9000`。App v1.0.1 起，「IP 地址接受任意证书」默认开启，只允许在用户配置的 IP 消息接口处理证书错误，不跟随消息服务器重定向。域名和 GitHub 更新依旧严格校验。这个选项会降低服务器身份验证强度，公网请使用真正受信任的证书，或仅使用临时验证码并在用完后关闭选项。请勿上传私钥、验证码或让 Redis 端口直接暴露到公网。

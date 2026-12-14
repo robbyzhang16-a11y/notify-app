@@ -213,6 +213,11 @@ public final class MainActivity extends Activity {
         col.addView(text("消息后台地址",14,INK,true));col.addView(address);
         col.addView(text("接口验证码",14,INK,true));col.addView(code);
         col.addView(text("前台拉取间隔（秒，最短 1 秒）",14,INK,true));col.addView(seconds);
+        Switch ipCert=new Switch(this);
+        ipCert.setText("IP 地址接受任意证书");
+        ipCert.setChecked(Store.acceptIpCertificates(this));
+        col.addView(ipCert);
+        col.addView(text("仅用于消息接口，不影响 GitHub 更新。开启后无法确认服务器身份，请只用于你信任的网络。",12,MUTED,false));
         col.addView(version);
         ScrollView scroll=new ScrollView(this);scroll.addView(col);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("设置").setView(scroll).setPositiveButton("保存",null)
@@ -225,7 +230,7 @@ public final class MainActivity extends Activity {
                 String value=code.getText().toString().trim();
                 if(value.isEmpty()&&!url.isEmpty()&&url.equals(Store.endpoint(this)))value=Store.accessCode(this);
                 if(value.length()>256||!value.matches("[!-~]*")){code.setError("请使用不含空格的 ASCII 字符，最多 256 个");return;}
-                Sync.GENERATION.incrementAndGet();Store.save(this,url,url.isEmpty()?"":value,interval);
+                Sync.GENERATION.incrementAndGet();Store.save(this,url,url.isEmpty()?"":value,interval,ipCert.isChecked());
                 dialog.dismiss();currentSync=""; failureDelay=0;
                 PollJob.configure(this);showRows();pull(true);
             }catch(NumberFormatException ex){seconds.setError("请输入 1 到 86400 秒");}

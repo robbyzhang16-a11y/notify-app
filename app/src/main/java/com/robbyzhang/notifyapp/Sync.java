@@ -32,7 +32,7 @@ final class Sync {
             String last=after==null?"":after;
             for(int page=0;page<40;page++){
                 String q="?limit=50"+(last.isEmpty()?"":"&after="+Uri.encode(last));
-                JSONObject result=Net.json(URI.create(url+q),code,false,24*1024*1024);
+                JSONObject result=Net.json(URI.create(url+q),code,false,24*1024*1024,Store.acceptIpCertificates(c));
                 if(gen!=GENERATION.get()||!url.equals(Store.endpoint(c)))return "设置已更改";
                 JSONArray rows=result.getJSONArray("messages");
                 boolean more=result.getBoolean("hasMore");

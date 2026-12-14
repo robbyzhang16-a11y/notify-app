@@ -19,6 +19,7 @@ final class Store extends SQLiteOpenHelper {
     static String endpoint(Context c) { return prefs(c).getString("endpoint",""); }
     static String source(Context c) { String url=endpoint(c); return url.isEmpty()?DEMO:url; }
     static long delay(Context c) { return prefs(c).getLong("seconds",5)*1000; }
+    static boolean acceptIpCertificates(Context c) {return prefs(c).getBoolean("accept_ip_certificates",true);}
     static boolean paused(Context c) { return prefs(c).getBoolean("paused",false); }
     static String normalize(String s) throws Exception {
         URI u=new URI(s.trim());
@@ -40,8 +41,8 @@ final class Store extends SQLiteOpenHelper {
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
         return generator.generateKey();
     }
-    static void save(Context c,String url,String code,long delay) throws Exception {
-        SharedPreferences.Editor p=prefs(c).edit().putString("endpoint",url).putLong("seconds",delay).putBoolean("paused",false);
+    static void save(Context c,String url,String code,long delay,boolean acceptIpCertificates) throws Exception {
+        SharedPreferences.Editor p=prefs(c).edit().putString("endpoint",url).putLong("seconds",delay).putBoolean("accept_ip_certificates",acceptIpCertificates).putBoolean("paused",false);
         if(code.isEmpty()) p.remove("code").remove("iv");
         else {
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE,key(true));
