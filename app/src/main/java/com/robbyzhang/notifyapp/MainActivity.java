@@ -23,14 +23,23 @@ public final class MainActivity extends Activity {
     private static final int BG=0xfff2f7f5, INK=0xff153830, TEAL=0xff11675f, MUTED=0xff4d6b64, WHITE=0xffFFFFFF;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private LinearLayout root,list;
-    private TextView sync,update;
-    private Button install,notifications;
+    private TextView sync,update,liveStatus;
+    private Button install,notifications,liveButton;
+    private boolean lastLive;
     private boolean running=false, visible=false;
     private long failureDelay;
     private String currentSync=""; private Store store;
     private final Runnable tick=()->pull(false);
     private final BroadcastReceiver updateListener=new BroadcastReceiver() {
-        public void onReceive(Context c,Intent i){updateUi();maybeConfirm();}
+        public void onReceive(Context c,Intent i){
+            if(LiveService.EVENT.equals(i.getAction())){
+                String status=i.getStringExtra("sync");
+                if(status!=null){currentSync=status;showRows();}
+                boolean wasLive=lastLive;
+                updateLiveUi();
+                if(wasLive&&!lastLive&&visible)pull(false);
+            }else{updateUi();maybeConfirm();}
+        }
     };
     private boolean waitedPermission=false;
     private final Runnable ensureVisible=()->{if(visible){showRows();maybeConfirm();}};
@@ -41,15 +50,16 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         store=new Store(this); store.demo(); Sync.channel(this);
         createScreen();PollJob.configure(this);
-        if(Build.VERSION.SDK_INT>=33)registerReceiver(updateListener,new IntentFilter(Updater.EVENT),Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(updateListener,new IntentFilter(Updater.EVENT));
+        IntentFilter events=new IntentFilter(Updater.EVENT);events.addAction(LiveService.EVENT);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(updateListener,events,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(updateListener,events);
         openFromIntent(getIntent());
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);openFromIntent(i);}
     @Override protected void onStart(){
         super.onStart(); visible=true;PollJob.foreground=true;
         if(Updater.confirmation==null) Updater.check(this);
-        handler.post(ensureVisible);pull(false);
+        updateLiveUi();handler.post(ensureVisible);pull(false);
     }
     @Override protected void onResume(){
         super.onResume();
@@ -96,6 +106,11 @@ public final class MainActivity extends Activity {
         notifications=button("通知设置",this::configureNotifications);
         actions.addView(notifications);updateNotificationButton();
         root.addView(actions);
+        liveStatus=text("",12,MUTED,false);
+        root.addView(liveStatus);
+        liveButton=button("开启实时监听",this::toggleLive);
+        root.addView(liveButton,new LinearLayout.LayoutParams(-2,-2));
+        updateLiveUi();
         ScrollView scroll=new ScrollView(this) {
             private float startY;
             private boolean atTop;
@@ -135,6 +150,39 @@ public final class MainActivity extends Activity {
         try{startActivity(settings);}
         catch(ActivityNotFoundException ignored){Toast.makeText(this,"请在系统设置中开启通知",Toast.LENGTH_LONG).show();}
     }
+    private void updateLiveUi(){
+        lastLive=LiveService.running;
+        liveButton.setText(lastLive?"停止实时监听":"开启实时监听");
+        liveStatus.setText(LiveService.state);
+        liveStatus.setVisibility(LiveService.state.isEmpty()?View.GONE:View.VISIBLE);
+    }
+    private void toggleLive(){
+        Intent service=new Intent(this,LiveService.class);
+        if(LiveService.running){stopService(service);return;}
+        String url=Store.endpoint(this);
+        if(url.isEmpty()){Toast.makeText(this,"请先设置 HTTPS 消息后台",Toast.LENGTH_LONG).show();return;}
+        if(!getSystemService(NotificationManager.class).areNotificationsEnabled()){
+            configureNotifications();
+            return;
+        }
+        LinearLayout col=column();col.setPadding(dp(22),dp(8),dp(22),0);
+        col.addView(text("自签 HTTPS 请填服务器证书 SHA-256 指纹；公开受信证书可留空。监听时会显示常驻通知，锁屏不保证一直在线。",14,INK,false));
+        EditText pin=new EditText(this);pin.setSingleLine(true);pin.setHint("服务器证书 SHA-256 指纹");
+        pin.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pin.setText(Store.certificatePin(this,url));col.addView(pin);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("启用 HTTP/2 实时监听").setView(col)
+                .setPositiveButton("开启",null).setNegativeButton("取消",null).create();
+        d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+            try{
+                String value=PinnedTls.normalize(pin.getText().toString());
+                Store.prefs(this).edit().putString("certificate_pin:"+url,value).apply();
+                Sync.GENERATION.incrementAndGet();
+                startForegroundService(service);d.dismiss();
+            }catch(IllegalArgumentException ex){pin.setError(ex.getMessage());}
+            catch(RuntimeException ex){pin.setError("系统未允许开启实时监听");}
+        }));
+        d.show();
+    }
     void updateUi() {
         update.setText(Updater.state.isEmpty()?"":Updater.state);
         install.setVisibility(Updater.needsPermission||Updater.confirmation!=null?View.VISIBLE:View.GONE);
@@ -156,7 +204,7 @@ public final class MainActivity extends Activity {
     }
     void pull(boolean manual){
         handler.removeCallbacks(tick);
-        if(!visible || running)return;
+        if(!visible || running || (!manual&&LiveService.running))return;
         if(Store.endpoint(this).isEmpty()){
             currentSync="本地示例 · 尚未配置消息后台";showRows();return;
         }
@@ -171,7 +219,7 @@ public final class MainActivity extends Activity {
                 currentSync=status;
                 if(status.startsWith("同步失败"))failureDelay=Math.min(60000,Math.max(1500,failureDelay*2));
                 else failureDelay=0;
-                if(visible){showRows();if(!Store.paused(this))handler.postDelayed(tick,Math.max(Store.delay(this),failureDelay));}
+                if(visible){showRows();if(!Store.paused(this)&&!LiveService.running)handler.postDelayed(tick,Math.max(Store.delay(this),failureDelay));}
             });
         });
     }
@@ -259,6 +307,7 @@ public final class MainActivity extends Activity {
                 String value=code.getText().toString().trim();
                 if(value.isEmpty()&&!url.isEmpty()&&url.equals(Store.endpoint(this)))value=Store.accessCode(this);
                 if(value.length()>256||!value.matches("[!-~]*")){code.setError("请使用不含空格的 ASCII 字符，最多 256 个");return;}
+                if(LiveService.running)stopService(new Intent(this,LiveService.class));
                 Sync.GENERATION.incrementAndGet();Store.save(this,url,url.isEmpty()?"":value,interval,ipCert.isChecked());
                 dialog.dismiss();currentSync=""; failureDelay=0;
                 PollJob.configure(this);showRows();pull(true);

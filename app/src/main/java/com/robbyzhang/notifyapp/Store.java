@@ -26,6 +26,7 @@ final class Store extends SQLiteOpenHelper {
     static void markSuccessfulSync(Context c,String endpoint,long epochMillis) {
         prefs(c).edit().putLong("last_sync:"+endpoint,epochMillis).apply();
     }
+    static String certificatePin(Context c,String url){return prefs(c).getString("certificate_pin:"+url,"");}
     static boolean paused(Context c) { return prefs(c).getBoolean("paused",false); }
     static String normalize(String s) throws Exception {
         URI u=new URI(s.trim());

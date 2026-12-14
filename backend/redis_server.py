@@ -164,6 +164,36 @@ class Server(ThreadingHTTPServer):
             self.slots.release()
 
 
+def authorized(queue, provided):
+    return len(provided) == 1 and hmac.compare_digest(provided[0], queue.config.access_code.encode('ascii'))
+
+
+def read_messages(queue, query, provided):
+    if not authorized(queue, provided):
+        return 401, {'error': 'invalid access code'}
+    try:
+        q = parse_qs(query, keep_blank_values=True, max_num_fields=8)
+        if any(len(values) != 1 for values in q.values()):
+            raise ValueError()
+        if not 1 <= int(q.get('limit', ['1'])[0]) <= 100:
+            raise ValueError()
+        after = parse_after(q['after'][0]) if 'after' in q else 0
+    except (ValueError, OverflowError):
+        return 400, {'error': 'invalid after or limit'}
+    try:
+        status, message = queue.take_one(after)
+    except redis.RedisError:
+        return 503, {'error': 'notification queue unavailable'}
+    except UnicodeError:
+        return 502, {'error': 'popped message was not valid UTF-8'}
+    if status == 2:
+        return 502, {'error': 'queue head exceeds 64 KiB'}
+    if status == 3:
+        return 409, {'error': 'after timestamp is too far ahead of Redis time'}
+    # False even when Redis has more entries: fetch one per configured poll.
+    return 200, {'messages': [message] if message is not None else [], 'hasMore': False}
+
+
 def make_server(address, queue: RedisQueue):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -186,32 +216,8 @@ def make_server(address, queue: RedisQueue):
             target = urlsplit(self.path)
             if target.path != PATH:
                 return self.reply(404, {'error': 'not found'})
-            provided = self.headers.get_all('X-Access-Code', [])
-            if len(provided) != 1 or not hmac.compare_digest(
-                provided[0].encode('iso-8859-1'), queue.config.access_code.encode('ascii')
-            ):
-                return self.reply(401, {'error': 'invalid access code'})
-            try:
-                q = parse_qs(target.query, keep_blank_values=True, max_num_fields=8)
-                if any(len(values) != 1 for values in q.values()):
-                    raise ValueError()
-                if not 1 <= int(q.get('limit', ['1'])[0]) <= 100:
-                    raise ValueError()
-                after = parse_after(q['after'][0]) if 'after' in q else 0
-            except (ValueError, OverflowError):
-                return self.reply(400, {'error': 'invalid after or limit'})
-            try:
-                status, message = queue.take_one(after)
-            except redis.RedisError:
-                return self.reply(503, {'error': 'notification queue unavailable'})
-            except UnicodeError:
-                return self.reply(502, {'error': 'popped message was not valid UTF-8'})
-            if status == 2:
-                return self.reply(502, {'error': 'queue head exceeds 64 KiB'})
-            if status == 3:
-                return self.reply(409, {'error': 'after timestamp is too far ahead of Redis time'})
-            # False even when Redis has more entries: fetch one per configured poll.
-            return self.reply(200, {'messages': [message] if message is not None else [], 'hasMore': False})
+            provided = [value.encode('iso-8859-1') for value in self.headers.get_all('X-Access-Code', [])]
+            return self.reply(*read_messages(queue, target.query, provided))
 
         def do_HEAD(self):
             self.send_response(405)

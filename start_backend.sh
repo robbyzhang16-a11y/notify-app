@@ -7,15 +7,17 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 host="${NOTIFY_HOST:-0.0.0.0}"
 port="${NOTIFY_PORT:-9000}"
 ip="${SERVER_IP:-}"
+module=backend.redis_server
 cert_dir="${NOTIFY_CERT_DIR:-$HOME/notify-tls}"
 
 usage() {
   cat <<'HELP'
-Usage: ./start_backend.sh [--ip SERVER_IP] [--port 9000] [--host 0.0.0.0] [--cert-dir DIR]
+Usage: ./start_backend.sh [--ip SERVER_IP] [--port 9000] [--host 0.0.0.0] [--cert-dir DIR] [--http2]
 
 The first run requires --ip (or SERVER_IP) if no PEM pair is present.
 Afterwards fullchain.pem and privkey.pem are reused. Existing files are never overwritten.
 Defaults: listen on 0.0.0.0:9000, certificate directory ~/notify-tls.
+Pass --http2 to enable HTTP/2 real-time events and retain the old pull API.
 Export NOTIFY_READ_CODE and your Redis environment variables before starting.
 HELP
 }
@@ -23,6 +25,7 @@ fail() { printf '%s\n' "$*" >&2; exit 2; }
 
 while (($#)); do
   case "$1" in
+    --http2) module=backend.redis_h2; shift ;;
     --help|-h) usage; exit 0 ;;
     --ip|--port|--host|--cert-dir)
       (($# >= 2)) || fail "Missing value for $1"
@@ -71,4 +74,8 @@ else
 fi
 
 cd -- "$root"
-exec "$python" -m backend.redis_server --host "$host" --port "$port" --tls-cert "$cert" --tls-key "$key"
+if [[ "$module" = backend.redis_h2 ]]; then
+  "$python" -c 'import hypercorn' >/dev/null 2>&1 ||
+    fail "Install Hypercorn: $python -m pip install -r backend/requirements-redis.txt"
+fi
+exec "$python" -m "$module" --host "$host" --port "$port" --tls-cert "$cert" --tls-key "$key"

@@ -20,14 +20,15 @@ final class Net {
               || "objects.githubusercontent.com".equalsIgnoreCase(h) || "github-releases.githubusercontent.com".equalsIgnoreCase(h));
     }
     static HttpsURLConnection open(URI u,String code,boolean release) throws Exception {
-        return open(u,code,release,false);
+        return open(u,code,release,false,"");
     }
-    private static HttpsURLConnection open(URI u,String code,boolean release,boolean allowIpTestCertificate) throws Exception {
+    private static HttpsURLConnection open(URI u,String code,boolean release,boolean allowIpTestCertificate,String pin) throws Exception {
         boolean trustException=false;
         for(int i=0;i<6;i++){
             if(!"https".equalsIgnoreCase(u.getScheme()) || (release && !trusted(u)))throw new IOException("不受信任的地址");
             HttpsURLConnection c=(HttpsURLConnection)new URL(u.toASCIIString()).openConnection();
-            if(trustException) IpTls.allowAnyCertificate(c,u);
+            if(!release && !pin.isEmpty())c.setSSLSocketFactory(PinnedTls.context(PinnedTls.manager(pin)).getSocketFactory());
+            else if(trustException) IpTls.allowAnyCertificate(c,u);
             c.setInstanceFollowRedirects(false); c.setConnectTimeout(8000);c.setReadTimeout(12000);
             c.setRequestProperty("Accept","application/json, application/octet-stream");c.setRequestProperty("Cache-Control","no-cache");
             if(code!=null && !code.isEmpty())c.setRequestProperty("X-Access-Code",code);
@@ -35,7 +36,7 @@ final class Net {
             try {status=c.getResponseCode();}
             catch(Exception e){
                 c.disconnect();
-                if(!trustException && IpTls.permitted(u,release,allowIpTestCertificate) && certificateFailure(e)){
+                if(pin.isEmpty() && !trustException && IpTls.permitted(u,release,allowIpTestCertificate) && certificateFailure(e)){
                     trustException=true;
                     continue; // TLS failed before the HTTP request could be sent.
                 }
@@ -58,7 +59,10 @@ final class Net {
         return json(url,code,release,cap,false);
     }
     static JSONObject json(URI url,String code,boolean release,int cap,boolean allowIpTestCertificate) throws Exception {
-        HttpsURLConnection c=open(url,code,release,allowIpTestCertificate);
+        return json(url,code,release,cap,allowIpTestCertificate,"");
+    }
+    static JSONObject json(URI url,String code,boolean release,int cap,boolean allowIpTestCertificate,String pin) throws Exception {
+        HttpsURLConnection c=open(url,code,release,allowIpTestCertificate,pin);
         try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
             copy(in,out,cap);return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
         }finally{c.disconnect();}

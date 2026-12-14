@@ -43,7 +43,7 @@ python3 backend/server.py --db notify.sqlite
 - Android 8.0+；本工程使用 Android SDK 35、Java 17+ 和可匹配 AGP 8.9 的 Gradle（例如 8.11.1），可在 Android Studio 打开。
 - 日常测试：`gradle :app:assembleDebug`。调试签名与正式签名不是同一个签名，不能相互覆盖更新。
 - 正式构建：`gradle :app:assembleRelease -PnotifyVersionCode=1 -PnotifyVersionName=1.0.0`，然后用 Android SDK 的 `zipalign`、`apksigner` 与固定的正式密钥生成签名 APK。
-- `tools/build-local.sh` 是独立命令行构建路径。输入依赖目录 `SDK_DEPS`、CommonMark JAR 的 `COMMONMARK_JAR`、固定的 `NOTIFY_KEYSTORE` 和 `NOTIFY_STOREPASS_FILE`，版本号作为参数。它生成并验证 APK，输出同时匹配的 `version.json`。私钥或密码文件放到仓库之外并做受保护的备份。
+- `tools/build-local.sh` 是独立命令行构建路径。输入依赖目录 `SDK_DEPS`、CommonMark JAR 的 `COMMONMARK_JAR`、固定的 `NOTIFY_KEYSTORE` 和 `NOTIFY_STOREPASS_FILE`，版本号作为参数。HTTP/2 版本还需 `OKHTTP_RUNTIME_DIR`（OkHttp 及其运行时依赖 JAR）。它生成并验证 APK，输出同时匹配的 `version.json`。私钥或密码文件放到仓库之外并做受保护的备份。
 
 ## GitHub Release
 
@@ -55,4 +55,4 @@ App 启动检查 `releases/latest/download/version.json`。下载使用对应标
 
 ### Redis 队列模式
 
-若消息由现有程序写入 Redis，改用 [Redis 队列后台](backend/redis.md)。它支持可配置的 Redis 连接和队列名，每个已验证的 App 请求只消费一条；原 SQLite 后台保留。
+若消息由现有程序写入 Redis，改用 [Redis 队列后台](backend/redis.md)。它支持可配置的 Redis 连接和队列名，每个已验证的 App 请求只消费一条；原 SQLite 后台保留；同一文档也有 HTTP/2 实时监听的启用步骤。

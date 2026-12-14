@@ -14,8 +14,8 @@ public final class PollJob extends JobService {
            .setPersisted(true).build());
     }
     public boolean onStartJob(JobParameters p) {
-        if(foreground||Store.paused(this)||Store.endpoint(this).isEmpty())return false;
-        Sync.WORK.execute(()->{if(!foreground)Sync.pull(this);jobFinished(p,false);});
+        if(foreground||LiveService.running||Store.paused(this)||Store.endpoint(this).isEmpty())return false;
+        Sync.WORK.execute(()->{if(!foreground&&!LiveService.running)Sync.pull(this);jobFinished(p,false);});
         return true;
     }
     public boolean onStopJob(JobParameters p){return false;}

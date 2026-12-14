@@ -95,3 +95,19 @@ python3 -m backend.redis_server --host 0.0.0.0 --port 9000 \
 ```
 
 在 App 中填 `https://实际IP:9000`，IPv6 使用 `https://[实际IPv6]:9000`。App v1.0.1 起，「IP 地址接受任意证书」默认开启，只允许在用户配置的 IP 消息接口处理证书错误，不跟随消息服务器重定向。域名和 GitHub 更新依旧严格校验。这个选项会降低服务器身份验证强度，公网请使用真正受信任的证书，或仅使用临时验证码并在用完后关闭选项。请勿上传私钥、验证码或让 Redis 端口直接暴露到公网。
+
+## 可选：HTTP/2 实时监听
+
+v1.0.5 起可在手机主动开启「实时监听」。升级后端依赖，使用已有证书启动：
+
+```bash
+python3 -m pip install -r backend/requirements-redis.txt
+./start_backend.sh --http2 --port 9600 --cert-dir "$HOME/notify-tls-9000"
+openssl x509 -in "$HOME/notify-tls-9000/fullchain.pem" -noout -fingerprint -sha256
+```
+
+如果后端使用 `.venv`，先激活它再执行 pip。手机仍填原 HTTPS 地址。从可信的 Linux 终端复制指纹中等号后的部分到手机（不要复制私钥）。自签证书必须包含该地址的 IP SAN；证书更换后更新手机里的指纹。公开受信证书可以留空。配置指纹后，实时连接与该地址的消息读取都会验证它；不会回退到接受任意证书。
+
+`GET /api/v1/events` 必须协商 HTTP/2，要求同样的 `X-Access-Code`。它只发唤醒事件，不返回或取走正文。服务端每秒检查 Redis List 长度；现有 `redis_push` 和直接 `RPUSH` 的生产者无需修改。App 仍通过旧接口取正文。HTTP/1.1 客户端可以继续拉取；省略 `--http2` 即恢复旧服务器实现。若 Redis 用 ACL，请给后端账号同一队列的 `LLEN` 权限。
+
+安卓开启实时监听后会显示常驻状态通知。停止监听、系统限制或杀进程时不能保证秒到；短暂断线会重连并补拉，普通定时同步保留。Android 15+ 对面向 API 35 的 dataSync 前台服务有后台时限；此方案不是厂商推送。

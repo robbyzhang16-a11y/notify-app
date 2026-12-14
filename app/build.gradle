@@ -6,9 +6,9 @@ android {
         applicationId 'com.robbyzhang.notifyapp'
         minSdk 26
         targetSdk 35
-        versionCode providers.gradleProperty('notifyVersionCode').orElse('5').get().toInteger()
-        versionName providers.gradleProperty('notifyVersionName').orElse('1.0.4').get()
+        versionCode providers.gradleProperty('notifyVersionCode').orElse('6').get().toInteger()
+        versionName providers.gradleProperty('notifyVersionName').orElse('1.0.5').get()
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_11; targetCompatibility JavaVersion.VERSION_11 }
 }
-dependencies { implementation 'org.commonmark:commonmark:0.24.0' }
+dependencies { implementation 'org.commonmark:commonmark:0.24.0'; implementation 'com.squareup.okhttp3:okhttp:4.12.0' }
