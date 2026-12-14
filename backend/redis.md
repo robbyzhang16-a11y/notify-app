@@ -66,7 +66,17 @@ NOTIFY_TEST_REDIS_URL=redis://127.0.0.1:6379/0 python -m unittest tests.test_red
 
 ### 个人使用：IP 地址与自签证书
 
-在 Linux 上用手机能访问的服务器 IP 生成 PEM（把示例 IP 换成实际地址）：
+先设置上面的 Redis 参数和 `NOTIFY_READ_CODE`，然后用仓库根目录的 `start_backend.sh`。首次把示例 IP 换成手机能访问的 Linux 实际 IP：
+
+```bash
+./start_backend.sh --ip 192.168.1.20 --port 9000
+# 再启动时复用 ~/notify-tls 里的 PEM：
+./start_backend.sh --port 9000
+```
+
+默认监听 `0.0.0.0:9000`，可用 `--host`、`--port` 和 `--cert-dir` 调整。若只在 Linux 本机测试，可用 `--ip 127.0.0.1 --host 127.0.0.1`。脚本不会覆盖既有证书；换 IP 或证书过期时，用 `--cert-dir` 选一个新的目录。
+
+也可以在 Linux 手动生成 PEM 并启动：
 
 ```bash
 SERVER_IP=192.168.1.20
