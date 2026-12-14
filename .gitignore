@@ -1,0 +1,12 @@
+.gradle/
+**/build/
+out/
+local.properties
+*.apk
+*.jks
+*.p12
+*.keystore
+*.sqlite*
+*.pem
+.env
+__pycache__/
