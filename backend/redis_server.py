@@ -11,6 +11,7 @@ import json
 import os
 import re
 import ssl
+import sys
 from urllib.parse import parse_qs, quote, urlsplit
 
 import redis
@@ -146,6 +147,14 @@ class Server(ThreadingHTTPServer):
         except BaseException:
             self.slots.release()
             raise
+
+    def handle_error(self, request, address):
+        error = sys.exc_info()[1]
+        if (isinstance(error, ssl.SSLError)
+                and getattr(error, 'reason', None) == 'SSLV3_ALERT_CERTIFICATE_UNKNOWN'):
+            # The peer rejected the server certificate and closed this connection.
+            return
+        super().handle_error(request, address)
 
     def process_request_thread(self, request, address):
         try:
