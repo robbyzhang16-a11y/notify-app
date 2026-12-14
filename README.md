@@ -51,3 +51,7 @@ python3 backend/server.py --db notify.sqlite
 App 启动检查 `releases/latest/download/version.json`。下载使用对应标签的 APK 文件，避免“最新”在升级过程中切换到另一版。APK 会核验哈希、包名、版本及签名。系统可能要求允许从此来源安装更新，或确认安装；更新失败时当前版本继续可用。用真实设备验证从旧版到新版，并检查设置和消息是否保留。公开仓库中不要放签名私钥、密码、真实验证码或数据库。
 
 稳定下载地址：https://github.com/robbyzhang16-a11y/notify-app/releases/latest/download/notify.apk
+
+### Redis 队列模式
+
+若消息由现有程序写入 Redis，改用 [Redis 队列后台](backend/redis.md)。它支持可配置的 Redis 连接和队列名，每个已验证的 App 请求只消费一条；原 SQLite 后台保留。

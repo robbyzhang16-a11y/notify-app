@@ -1,0 +1,59 @@
+# Redis 队列后台
+
+这个服务是原 SQLite 示例后台的可选替代，用同一个 App 接口。App 无需升级。每个通过验证的 `GET /api/v1/messages` 最多取走一条 Redis List 消息，空队列立即返回，不阻塞。
+
+## 安装和启动
+
+需要 Python 3.10+ 和 Redis 7+（独立 Redis 实例；此实现不使用 Redis Cluster 客户端）。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements-redis.txt
+
+export REDIS_URL='redis://127.0.0.1:6379/0'
+export REDIS_QUEUE='notify:messages'
+read -rsp 'App access code: ' NOTIFY_READ_CODE; echo
+export NOTIFY_READ_CODE
+python -m backend.redis_server
+```
+
+验证码用 16–256 位无空格 ASCII 字符。App 的「接口验证码」填写同一个值。`REDIS_URL` 可指定主机、端口、ACL 用户、密码和数据库编号；生产可用 `rediss://`，连接凭证不要提交到 Git。如果凭证包含 URI 保留字符，需做 URL 编码。服务不会打印 Redis 地址或凭证。
+
+| 配置 | 默认值 |
+| --- | --- |
+| `REDIS_URL` | `redis://127.0.0.1:6379/0` |
+| `REDIS_QUEUE` | `notify:messages` |
+| `REDIS_CLOCK_KEY` | `<队列名>:last_created_us`。用于保证时间严格递增，不要过期或覆盖 |
+| `NOTIFY_READ_CODE` | 无，必须设置。对应 HTTP 请求头 `X-Access-Code` |
+| `NOTIFY_HOST` / `NOTIFY_PORT` | `127.0.0.1` / `8765` |
+
+默认端口只供同机测试，或放在 HTTPS 反向代理之后。安卓 App 配置的是这个服务的 **HTTPS 地址**，不是 Redis 地址。反向代理不要缓存、预取或自动重试这个读取接口。也可给 Python 进程指定 `--tls-cert` 和 `--tls-key`，证书需被手机信任。
+
+## 写入与读取
+
+生产者用 `RPUSH` 投递一条 UTF-8 Markdown，服务用 `LPOP` 从同一条 List 取出最早入队的一条。每项最多 64 KiB。队列键、Redis 连接和数据库应与生产者一致。
+
+```bash
+# 本地 Redis 示例；远程实例请使用你实际的连接配置
+redis-cli RPUSH notify:messages '**测试通知**'
+curl -H "X-Access-Code: $NOTIFY_READ_CODE" http://127.0.0.1:8765/api/v1/messages
+```
+
+响应示例：
+
+```json
+{"messages":[{"body":"**测试通知**","createdAt":"2026-12-14T02:45:00.000001Z"}],"hasMore":false}
+```
+
+没有消息返回 `{"messages":[],"hasMore":false}`。同一个请求只消费一条，即使 App 传 `limit=50`。响应保留 App 需要的时间字段和分页标志，但 `hasMore` 固定为 `false`，因此下一条会在下一次轮询读取。这里的 `createdAt` 是服务器出队时生成的时间，不是生产者入队时间。验证码错误返回 401，不取走消息；Redis 不可用返回 503。
+
+**消费语义**：这是共享的破坏性队列，不是广播。消息一旦出队，其他设备看不到；HTTP 返回前断线也可能导致消息丢失。需要断线重投或每台设备都收同一条时，应改用有 ACK 的队列，而不是在此接口上自动重试。生产者必须写 UTF-8 文本；超 64 KiB 的队首会被保留并返回错误，直到修正，非 UTF-8 的项会被取出并返回错误。
+
+## 测试
+
+```bash
+NOTIFY_TEST_REDIS_URL=redis://127.0.0.1:6379/0 python -m unittest tests.test_redis_backend -v
+```
+
+测试使用随机前缀的临时键，不清空 Redis 数据库。
