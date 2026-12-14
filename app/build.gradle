@@ -6,8 +6,8 @@ android {
         applicationId 'com.robbyzhang.notifyapp'
         minSdk 26
         targetSdk 35
-        versionCode providers.gradleProperty('notifyVersionCode').orElse('2').get().toInteger()
-        versionName providers.gradleProperty('notifyVersionName').orElse('1.0.1').get()
+        versionCode providers.gradleProperty('notifyVersionCode').orElse('3').get().toInteger()
+        versionName providers.gradleProperty('notifyVersionName').orElse('1.0.2').get()
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_11; targetCompatibility JavaVersion.VERSION_11 }
 }

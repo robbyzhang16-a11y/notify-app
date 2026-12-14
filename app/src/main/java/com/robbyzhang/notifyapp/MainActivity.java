@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private LinearLayout root,list;
     private TextView sync,update;
-    private Button install;
+    private Button install,notifications;
     private boolean running=false, visible=false;
     private long failureDelay;
     private String currentSync=""; private Store store;
@@ -54,7 +54,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         if(waitedPermission && getPackageManager().canRequestPackageInstalls()){waitedPermission=false;Updater.check(this);}
-        maybeConfirm();
+        updateNotificationButton();maybeConfirm();
     }
     @Override protected void onStop(){
         visible=false;PollJob.foreground=false;
@@ -93,8 +93,8 @@ public final class MainActivity extends Activity {
         update=text("",12,MUTED,false);root.addView(update);
         install=button("继续安装",this::authorizeInstall);root.addView(install);
         LinearLayout actions=new LinearLayout(this);actions.addView(button("立即刷新",()->pull(true)));
-        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
-            actions.addView(button("开启通知",()->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},4)));
+        notifications=button("通知设置",this::configureNotifications);
+        actions.addView(notifications);updateNotificationButton();
         root.addView(actions);
         ScrollView scroll=new ScrollView(this) {
             private float startY;
@@ -111,6 +111,29 @@ public final class MainActivity extends Activity {
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         showRows();updateUi();
+    }
+    private void updateNotificationButton(){
+        boolean enabled=getSystemService(NotificationManager.class).areNotificationsEnabled();
+        notifications.setText(enabled?"通知设置":"开启通知");
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==4)updateNotificationButton();
+    }
+    private void configureNotifications(){
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
+                && (!Store.prefs(this).getBoolean("asked_notification_permission",false)
+                    || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))){
+            Store.prefs(this).edit().putBoolean("asked_notification_permission",true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},4);
+            return;
+        }
+        Intent settings=new Intent(manager.areNotificationsEnabled()?Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS:Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName());
+        if(manager.areNotificationsEnabled())settings.putExtra(Settings.EXTRA_CHANNEL_ID,Sync.CHANNEL);
+        try{startActivity(settings);}
+        catch(ActivityNotFoundException ignored){Toast.makeText(this,"请在系统设置中开启通知",Toast.LENGTH_LONG).show();}
     }
     void updateUi() {
         update.setText(Updater.state.isEmpty()?"":Updater.state);
@@ -181,7 +204,7 @@ public final class MainActivity extends Activity {
         }
     }
     void detail(String source,Store.Entry e){
-        store.read(source,e.time);showRows();
+        store.read(source,e.time);Sync.dismiss(this,source,e.time);showRows();
         WebView web=new WebView(this);
         web.getSettings().setJavaScriptEnabled(false);web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);web.getSettings().setBlockNetworkLoads(true);
