@@ -90,7 +90,7 @@ public final class MainActivity extends Activity {
         top.addView(labels,new LinearLayout.LayoutParams(0,-2,1));top.addView(button("设置",this::settings));
         root.addView(top);
         sync=text("",13,MUTED,false);sync.setPadding(0,dp(10),0,dp(2));root.addView(sync);
-        update=text("",12,MUTED,false);root.addView(update);
+        update=text("",12,MUTED,false);update.setTextIsSelectable(true);root.addView(update);
         install=button("继续安装",this::authorizeInstall);root.addView(install);
         LinearLayout actions=new LinearLayout(this);actions.addView(button("立即刷新",()->pull(true)));
         notifications=button("通知设置",this::configureNotifications);
@@ -178,7 +178,13 @@ public final class MainActivity extends Activity {
     void showRows(){
         String source=Store.source(this);
         List<Store.Entry> rows=store.list(source);
-        sync.setText(currentSync.isEmpty()?(source.equals(Store.DEMO)?"本地示例 · 尚未配置消息后台":"等待同步"):currentSync);
+        long lastSync=Store.lastSuccessfulSync(this,Store.endpoint(this));
+        String status=currentSync.isEmpty()?(source.equals(Store.DEMO)?"本地示例 · 尚未配置消息后台":lastSync>0?"已同步":"等待同步"):currentSync;
+        if(lastSync>0){
+            String lastTime=prettyTime(Instant.ofEpochMilli(lastSync).toString());
+            status+=(status.startsWith("已同步")?" · ":" · 上次成功 ")+lastTime;
+        }
+        sync.setText(status);
         list.removeAllViews();
         if(rows.isEmpty()){
             TextView empty=text("还没有消息",17,MUTED,false);empty.setPadding(0,dp(22),0,0);list.addView(empty);return;

@@ -50,7 +50,11 @@ final class Sync {
                 db.savePage(url,list,last,false);
                 count+=list.size();
                 if(!list.isEmpty())newest=list.get(list.size()-1);
-                if(!more) return count>0 ? "已同步 "+count+" 条消息" : "已同步 · 暂无新消息";
+                if(!more) {
+                    if(gen==GENERATION.get() && url.equals(Store.endpoint(c)))
+                        Store.markSuccessfulSync(c,url,System.currentTimeMillis());
+                    return count>0 ? "已同步 "+count+" 条消息" : "已同步 · 暂无新消息";
+                }
             }
             return "已同步 "+count+" 条消息 · 下轮继续";
         } catch(Net.Http ex) {

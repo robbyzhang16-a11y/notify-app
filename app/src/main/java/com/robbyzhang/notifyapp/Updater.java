@@ -3,7 +3,6 @@ package com.robbyzhang.notifyapp;
 import android.app.*;
 import android.content.*;
 import android.content.pm.*;
-import android.net.Uri;
 import android.os.Build;
 import java.io.*;
 import java.net.URI;
@@ -30,39 +29,68 @@ final class Updater {
         Context app=c.getApplicationContext();
         if(installPending || confirmation!=null || !BUSY.compareAndSet(false,true))return;
         WORK.execute(()->{
-            try {run(app);}
-            catch(Net.Http e){signal(app,e.code==404?"更新源尚无发布版本":"检查更新失败（HTTP "+e.code+"）");}
-            catch(Exception e){signal(app,"更新未完成："+(e instanceof SecurityException?"安装包验证失败或系统未授权":"网络或安装包异常"));}
+            try{run(app);}
             finally{BUSY.set(false);}
         });
     }
-    private static void run(Context c)throws Exception {
-        signal(c,"正在检查更新…");
-        JSONObject info=Net.json(Net.RELEASE.resolve("latest/download/version.json"),null,true,32768);
-        long next=info.getLong("versionCode");
-        PackageManager pm=c.getPackageManager();
-        PackageInfo installed=pm.getPackageInfo(c.getPackageName(),signatureFlags());
-        if(next<=code(installed)){needsPermission=false;signal(c,"已是最新版本");return;}
-        String tag=info.getString("tag");String expected=info.getString("sha256");
-        if(!tag.matches("v[0-9]+(?:\\.[0-9]+){1,3}(?:-[A-Za-z0-9.-]{1,24})?")||!expected.matches("[0-9a-fA-F]{64}"))
-            throw new IOException("无效的版本信息");
-        signal(c,"正在下载新版 "+info.optString("versionName",tag)+"…");
-        File apk=new File(c.getCacheDir(),"notify-pending.apk");
-        HttpsURLConnection link=Net.open(Net.RELEASE.resolve("download/"+tag+"/notify.apk"),null,true);
-        try (InputStream in=link.getInputStream(); FileOutputStream file=new FileOutputStream(apk);
-             DigestOutputStream output=new DigestOutputStream(file,MessageDigest.getInstance("SHA-256"))) {
-            Net.copy(in,output,64L*1024*1024);
-            if(!hex(output.getMessageDigest().digest()).equalsIgnoreCase(expected))throw new SecurityException("SHA-256");
+    private static void run(Context c) {
+        String stage="读取版本信息";
+        File apk=null;
+        HttpsURLConnection link=null;
+        try {
+            needsPermission=false;
+            signal(c,"正在检查更新…");
+            JSONObject info=Net.json(Net.RELEASE.resolve("latest/download/version.json"),null,true,32768);
+            long next=info.getLong("versionCode");
+            if(next<=0)throw new UpdateDiagnostics.Problem("版本号无效");
+
+            stage="读取当前 App 版本";
+            PackageManager pm=c.getPackageManager();
+            PackageInfo installed=pm.getPackageInfo(c.getPackageName(),signatureFlags());
+            if(next<=code(installed)){signal(c,"已是最新版本");return;}
+
+            stage="读取版本信息";
+            String tag=info.getString("tag");String expected=info.getString("sha256");
+            if(!tag.matches("v[0-9]+(?:\\.[0-9]+){1,3}(?:-[A-Za-z0-9.-]{1,24})?"))
+                throw new UpdateDiagnostics.Problem("发布标签格式无效");
+            if(!expected.matches("[0-9a-fA-F]{64}"))
+                throw new UpdateDiagnostics.Problem("SHA-256 格式无效");
+
+            signal(c,"正在下载新版 "+info.optString("versionName",tag)+"…");
+            stage="准备下载";
+            apk=File.createTempFile("notify-update-", ".apk", c.getCacheDir());
+            stage="下载 APK";
+            link=Net.open(Net.RELEASE.resolve("download/"+tag+"/notify.apk"),null,true);
+            try (InputStream in=link.getInputStream();
+                 DigestOutputStream output=new DigestOutputStream(new FileOutputStream(apk),MessageDigest.getInstance("SHA-256"))) {
+                Net.copy(in,output,64L*1024*1024);
+                stage="校验下载文件";
+                if(!hex(output.getMessageDigest().digest()).equalsIgnoreCase(expected))
+                    throw new UpdateDiagnostics.Problem("APK 的 SHA-256 不匹配");
+            }
+
+            stage="校验安装包";
             PackageInfo archive=pm.getPackageArchiveInfo(apk.getAbsolutePath(),signatureFlags());
-            if(archive==null || !c.getPackageName().equals(archive.packageName) || next!=code(archive)
-                 || !signers(installed).equals(signers(archive)) || signers(installed).isEmpty())throw new SecurityException("package/signature");
+            UpdateDiagnostics.requirePackage(archive!=null, archive==null?null:archive.packageName,
+                    c.getPackageName(),archive==null?-1:code(archive),next,
+                    archive==null?Collections.emptySet():signers(archive),signers(installed));
+            stage="检查安装权限";
             if(!pm.canRequestPackageInstalls()) {
-                needsPermission=true; signal(c,"已验证新版；需要允许此 App 安装更新");
+                needsPermission=true; signal(c,"更新需要权限：请允许此 App 安装未知应用");
                 return;
             }
-            needsPermission=false;
+            stage="提交给安卓安装器";
             commit(c,apk);
-        } finally {link.disconnect();apk.delete();}
+        } catch(Net.Http e){
+            signal(c,UpdateDiagnostics.http(stage,e.code));
+        } catch(org.json.JSONException e){
+            signal(c,stage+"失败：version.json 无法解析或缺少必需字段");
+        } catch(Exception e){
+            signal(c,UpdateDiagnostics.format(stage,e));
+        } finally {
+            if(link!=null)link.disconnect();
+            if(apk!=null)apk.delete();
+        }
     }
     @SuppressWarnings("deprecation")
     static int signatureFlags(){return Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;}
@@ -93,6 +121,6 @@ final class Updater {
             signal(c,"已验证新版，正在交给安卓安装…");
             installPending=true;
             session.commit(pending.getIntentSender());
-        } catch(Exception e){installPending=false;pi.abandonSession(id);throw e;}
+        } catch(Exception e){installPending=false;try{pi.abandonSession(id);}catch(RuntimeException ignored){}throw e;}
     }
 }

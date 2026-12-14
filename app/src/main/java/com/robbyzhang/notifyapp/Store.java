@@ -20,6 +20,12 @@ final class Store extends SQLiteOpenHelper {
     static String source(Context c) { String url=endpoint(c); return url.isEmpty()?DEMO:url; }
     static long delay(Context c) { return prefs(c).getLong("seconds",5)*1000; }
     static boolean acceptIpCertificates(Context c) {return prefs(c).getBoolean("accept_ip_certificates",true);}
+    static long lastSuccessfulSync(Context c,String endpoint) {
+        return endpoint.isEmpty()?0:prefs(c).getLong("last_sync:"+endpoint,0);
+    }
+    static void markSuccessfulSync(Context c,String endpoint,long epochMillis) {
+        prefs(c).edit().putLong("last_sync:"+endpoint,epochMillis).apply();
+    }
     static boolean paused(Context c) { return prefs(c).getBoolean("paused",false); }
     static String normalize(String s) throws Exception {
         URI u=new URI(s.trim());

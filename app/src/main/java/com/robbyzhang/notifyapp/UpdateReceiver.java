@@ -25,8 +25,22 @@ public final class UpdateReceiver extends BroadcastReceiver {
             }
         }else{
             Updater.confirmation=null; Updater.installPending=false;
-            Updater.signal(c,status==PackageInstaller.STATUS_SUCCESS?"升级成功":
-                status==PackageInstaller.STATUS_FAILURE_ABORTED?"未完成安装，可稍后重试":"安卓未安装新版（"+status+"）");
+            Updater.signal(c,installerResult(status));
         }
+    }
+    private static String installerResult(int status){
+        if(status==PackageInstaller.STATUS_SUCCESS)return "升级成功";
+        String reason;
+        switch(status){
+            case PackageInstaller.STATUS_FAILURE_ABORTED: reason="安装被取消或中止";break;
+            case PackageInstaller.STATUS_FAILURE_BLOCKED: reason="被系统安全设置或设备策略拦截";break;
+            case PackageInstaller.STATUS_FAILURE_CONFLICT: reason="与已安装的 App 冲突";break;
+            case PackageInstaller.STATUS_FAILURE_INCOMPATIBLE: reason="安装包与此设备不兼容";break;
+            case PackageInstaller.STATUS_FAILURE_INVALID: reason="安装包无效";break;
+            case PackageInstaller.STATUS_FAILURE_STORAGE: reason="存储空间不足或存储不可用";break;
+            case PackageInstaller.STATUS_FAILURE_TIMEOUT: reason="安卓安装超时";break;
+            default: reason="安卓安装器未提供明确原因";
+        }
+        return "安装失败："+reason+"（状态 "+status+"）";
     }
 }
