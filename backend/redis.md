@@ -40,6 +40,14 @@ python -m backend.redis_server
 
 生产者用 `RPUSH` 投递一条 UTF-8 Markdown，服务用 `LPOP` 从同一条 List 取出最早入队的一条。每项最多 64 KiB。队列键、Redis 连接和数据库应与生产者一致。
 
+已有后端环境变量时，可在仓库根目录直接运行入队脚本（若后端用了 `.venv`，先激活）。脚本沿用 `REDIS_URL` / `TA_REDIS_*` 和 `REDIS_QUEUE`，不需要 `NOTIFY_READ_CODE`：
+
+```bash
+python3 -m backend.redis_push '**测试通知**：Redis 已写入'
+python3 -m backend.redis_push --file message.md
+printf '%s\n' '## 测试通知' '这是多行 Markdown。' | python3 -m backend.redis_push
+```
+
 ```bash
 # 本地 Redis 示例；远程实例请使用你实际的连接配置
 redis-cli RPUSH notify:messages '**测试通知**'
